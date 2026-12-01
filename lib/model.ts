@@ -28,31 +28,61 @@ export interface BoardRow {
 }
 
 export function computeImpliedValue(p: SnapshotProtocol, isWatchlist: boolean, asOfDate?: string): number {
-  let base = p.tvl_usd * 0.4;
+  const tvl = typeof p.tvl_usd === 'number' && !isNaN(p.tvl_usd) ? Math.max(0, p.tvl_usd) : 0;
+  let base = tvl * 0.45;
+
   if (isWatchlist) {
-    base *= 2.5;
+    base *= 2.8;
   }
-  if (p.change_7d !== null && p.change_7d > 0) {
-    base *= (1 + Math.min(p.change_7d / 100, 2.0));
+
+  // Category multiplier based on protocol sector airdrop potential
+  const cat = (p.category || '').toLowerCase();
+  let catMultiplier = 1.0;
+  if (cat.includes('restaking') || cat.includes('derivatives') || cat.includes('lending') || cat.includes('cdp') || cat.includes('yield')) {
+    catMultiplier = 1.4;
+  } else if (cat.includes('dex') || cat.includes('amm') || cat.includes('liquidity')) {
+    catMultiplier = 1.2;
+  } else if (cat.includes('bridge') || cat.includes('cross chain')) {
+    catMultiplier = 1.1;
   }
+  base *= catMultiplier;
+
+  // Chain breadth multiplier
+  const chainCount = Array.isArray(p.chains) ? p.chains.length : 1;
+  const chainMultiplier = 1.0 + Math.min(chainCount * 0.04, 0.25);
+  base *= chainMultiplier;
+
+  // 7d Change momentum factor with robust null handling
+  const change7d = typeof p.change_7d === 'number' && !isNaN(p.change_7d) ? p.change_7d : 0;
+  const momentumFactor = 1.0 + Math.min(Math.max(change7d / 100, -0.4), 2.2);
+  base *= momentumFactor;
+
+  // Age / duration since listing factor
   if (p.listed_at) {
     const refTime = asOfDate ? new Date(asOfDate).getTime() : new Date('2026-11-13').getTime();
     const listedTime = new Date(p.listed_at).getTime();
-    const days = (refTime - listedTime) / (1000 * 60 * 60 * 24);
-    if (days > 0) {
-      base *= Math.min(Math.max(days / 180, 0.8), 3.0);
+    if (!isNaN(listedTime)) {
+      const days = (refTime - listedTime) / (1000 * 60 * 60 * 24);
+      if (days > 0) {
+        const ageFactor = Math.min(Math.max(days / 150, 0.85), 3.2);
+        base *= ageFactor;
+      }
     }
   }
-  return Math.max(10000, Math.min(Math.round(base), 999999999999));
+
+  return Math.max(25000, Math.min(Math.round(base), 999999999999));
 }
 
 export function generateFarmSteps(p: SnapshotProtocol): string[] {
+  const chainsStr = p.chains && p.chains.length ? p.chains.slice(0, 3).join(', ') : 'Ethereum, Solana';
+  const catStr = p.category ? p.category.toLowerCase() : 'DeFi';
+  
   return [
-    `Connect your Web3 wallet to the official ${p.name} application interface and initialize your user profile securely.`,
-    `Deposit supported liquidity tokens into the primary vaults to start earning reward multipliers and retroactive points daily.`,
-    `Interact with cross-chain bridging features across ${p.chains && p.chains.length ? p.chains.slice(0, 3).join(', ') : 'multi-chains'} to boost allocation weights.`,
-    `Participate actively in community governance discussions and cast votes on active proposals on decentralized governance forums.`,
-    `Monitor your positioning metrics regularly on the dashboard analytics tab to ensure maximum farming efficiency and yield.`
+    `Initialize your secure Web3 wallet and bridge required assets (USDC, ETH, or SOL) across primary supported networks (${chainsStr}) with an estimated gas cost of $5-$15.`,
+    `Deposit liquidity or interact with core ${catStr} smart contracts on ${p.name}, maintaining active position depth for a minimum duration of 30-60 days to qualify for tier-1 snapshot snapshots.`,
+    `Engage in secondary protocol features including borrowing, staking, or cross-chain routing to maximize multi-vector retroactive point accrual multipliers.`,
+    `Participate in governance discussions, join the official Discord/community channels, and cast votes on active DAO proposals to secure active contributor status.`,
+    `Monitor position health, TVL changes, and reward allocation metrics weekly via the Token Radar dashboard analytics panel.`
   ];
 }
 
@@ -110,6 +140,8 @@ export interface RadarStats {
   nonWatchlistCount: number;
   totalImpliedValue: number;
   averageTvl: number;
+  topSector: string;
+  maxImpliedValue: number;
 }
 
 export function calculateRadarStats(snapshot: Snapshot, rows: BoardRow[]): RadarStats {
@@ -117,6 +149,8 @@ export function calculateRadarStats(snapshot: Snapshot, rows: BoardRow[]): Radar
   let watchlistCount = 0;
   let totalImpliedValue = 0;
   let totalTvl = 0;
+  let maxImpliedValue = 0;
+  const sectorCounts: Record<string, number> = {};
 
   const protocolMap = new Map(snapshot.protocols.map(p => [p.slug, p]));
 
@@ -125,9 +159,23 @@ export function calculateRadarStats(snapshot: Snapshot, rows: BoardRow[]): Radar
       watchlistCount++;
     }
     totalImpliedValue += r.implied_value_usd;
+    if (r.implied_value_usd > maxImpliedValue) {
+      maxImpliedValue = r.implied_value_usd;
+    }
     const proto = protocolMap.get(r.slug);
     if (proto) {
       totalTvl += proto.tvl_usd;
+      const cat = proto.category || 'General';
+      sectorCounts[cat] = (sectorCounts[cat] || 0) + 1;
+    }
+  }
+
+  let topSector = 'DeFi';
+  let maxCount = 0;
+  for (const [cat, count] of Object.entries(sectorCounts)) {
+    if (count > maxCount) {
+      maxCount = count;
+      topSector = cat;
     }
   }
 
@@ -136,7 +184,9 @@ export function calculateRadarStats(snapshot: Snapshot, rows: BoardRow[]): Radar
     watchlistCount,
     nonWatchlistCount: rows.length - watchlistCount,
     totalImpliedValue,
-    averageTvl: rows.length ? Math.round(totalTvl / rows.length) : 0
+    averageTvl: rows.length ? Math.round(totalTvl / rows.length) : 0,
+    topSector,
+    maxImpliedValue
   };
 }
 

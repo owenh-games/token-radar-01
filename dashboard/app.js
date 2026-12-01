@@ -5,9 +5,9 @@ document.addEventListener('DOMContentLoaded', () => {
   const statsBar = document.getElementById('statsBar');
   statsBar.innerHTML = `
     <div class="stat-badge">Total Rows: <b>${data.stats.totalRows}</b></div>
-    <div class="stat-badge">Watchlist Protocols: <b>${data.stats.watchlistCount}</b></div>
-    <div class="stat-badge">Non-Watchlist Protocols: <b>${data.stats.nonWatchlistCount}</b></div>
+    <div class="stat-badge">Watchlist: <b>${data.stats.watchlistCount}</b></div>
     <div class="stat-badge">Total Implied Value: <b>$${(data.stats.totalImpliedValue / 1e9).toFixed(2)}B</b></div>
+    <div class="stat-badge">Top Sector: <b>${data.stats.topSector || 'DeFi'}</b></div>
   `;
 
   const tbody = document.getElementById('radarTbody');
