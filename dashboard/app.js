@@ -16,7 +16,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const detailContent = document.getElementById('detailContent');
 
   const protoMap = new Map(data.protocols.map(p => [p.slug, p]));
-  const watchlistSet = new Set(data.protocols.filter(p => !p.gecko_id && p.tvl_usd >= 50000000).map(p => p.slug));
+  const watchlistSet = new Set(data.watchlist);
 
   const urlParams = new URLSearchParams(window.location.search);
   const viewParam = urlParams.get('view');

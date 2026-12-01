@@ -19,6 +19,28 @@ export interface Snapshot {
   watchlist: string[];
 }
 
+// A protocol that carries token evidence, or is sold through a centralized venue, is not a
+// pre-token candidate. Watchlist protocols are exempt: the watchlist is the floor, and its rows
+// are always kept even if a record carries a token.
+function hasTokenEvidence(p: SnapshotProtocol): boolean {
+  const hasGeckoId = typeof p.gecko_id === 'string' && p.gecko_id.length > 0;
+  const hasSymbol = typeof p.symbol === 'string' && p.symbol.length > 0;
+  const hasMarketCap = p.mcap_usd !== null && p.mcap_usd !== undefined;
+  return hasGeckoId || hasSymbol || hasMarketCap;
+}
+
+function isExcludedCandidate(p: SnapshotProtocol): boolean {
+  const category = (p.category || '').toLowerCase();
+  return hasTokenEvidence(p) || category.includes('cex') || category.includes('centralized');
+}
+
+interface RadarCandidate {
+  protocol: SnapshotProtocol;
+  isWatchlist: boolean;
+  value: number;
+  excluded: boolean;
+}
+
 export interface BoardRow {
   slug: string;
   name: string;
@@ -39,11 +61,11 @@ export function computeImpliedValue(p: SnapshotProtocol, isWatchlist: boolean, a
   const cat = (p.category || '').toLowerCase();
   let catMultiplier = 1.0;
   if (cat.includes('restaking') || cat.includes('derivatives') || cat.includes('lending') || cat.includes('cdp') || cat.includes('yield')) {
-    catMultiplier = 1.4;
-  } else if (cat.includes('dex') || cat.includes('amm') || cat.includes('liquidity')) {
     catMultiplier = 1.2;
-  } else if (cat.includes('bridge') || cat.includes('cross chain')) {
+  } else if (cat.includes('dex') || cat.includes('amm') || cat.includes('liquidity')) {
     catMultiplier = 1.1;
+  } else if (cat.includes('bridge') || cat.includes('cross chain')) {
+    catMultiplier = 1.05;
   }
   base *= catMultiplier;
 
@@ -88,17 +110,21 @@ export function generateFarmSteps(p: SnapshotProtocol): string[] {
 
 export function buildRadarBoard(snapshot: Snapshot, targetRows = 200): BoardRow[] {
   const watchlistSet = new Set(snapshot.watchlist);
-  const candidates: { protocol: SnapshotProtocol; isWatchlist: boolean; value: number }[] = [];
+  const candidates: RadarCandidate[] = [];
 
   for (const p of snapshot.protocols) {
     const isWatch = watchlistSet.has(p.slug);
-    const value = computeImpliedValue(p, isWatch, snapshot.as_of);
-    candidates.push({ protocol: p, isWatchlist: isWatch, value });
+    candidates.push({
+      protocol: p,
+      isWatchlist: isWatch,
+      value: computeImpliedValue(p, isWatch, snapshot.as_of),
+      excluded: !isWatch && isExcludedCandidate(p)
+    });
   }
 
   // Ensure all watchlist protocols are included
   const includedSlugs = new Set<string>();
-  const selected: { protocol: SnapshotProtocol; isWatchlist: boolean; value: number }[] = [];
+  const selected: RadarCandidate[] = [];
 
   for (const c of candidates) {
     if (c.isWatchlist) {
@@ -107,13 +133,28 @@ export function buildRadarBoard(snapshot: Snapshot, targetRows = 200): BoardRow[
     }
   }
 
-  // Sort remaining candidates by value descending
-  const remaining = candidates.filter(c => !includedSlugs.has(c.protocol.slug));
-  remaining.sort((a, b) => b.value - a.value);
+  // Fill the rest of the board with pre-token, non-watchlist candidates by value.
+  const eligible = candidates
+    .filter(c => !includedSlugs.has(c.protocol.slug) && !c.excluded)
+    .sort((a, b) => b.value - a.value);
+  const excluded = candidates
+    .filter(c => !includedSlugs.has(c.protocol.slug) && c.excluded)
+    .sort((a, b) => b.value - a.value);
 
-  for (const c of remaining) {
+  for (const c of eligible) {
     if (selected.length >= targetRows) break;
     selected.push(c);
+  }
+
+  // If the eligible pool cannot fill the board, use excluded protocols in value order and say so.
+  let backfilled = 0;
+  for (const c of excluded) {
+    if (selected.length >= targetRows) break;
+    selected.push(c);
+    backfilled++;
+  }
+  if (backfilled > 0) {
+    console.error(`[TokenRadar] Board shortage: backfilled ${backfilled} token-bearing or centralized protocol(s) with values to reach ${targetRows} rows.`);
   }
 
   // Sort all selected by value descending

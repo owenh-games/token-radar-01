@@ -71,8 +71,8 @@ try {
 
   writeFileSync(join(outputDir, 'board.json'), JSON.stringify({ rows }, null, 2), 'utf8');
 
-  const dashboardDataJs = `window.TOKEN_RADAR_DATA = ${JSON.stringify({ as_of: snapshot.as_of, stats, rows, protocols: snapshot.protocols }, null, 2)};\n`;
-  writeFileSync(join(outputDir, 'dashboard', 'data.js'), dashboardDataJs, 'utf8');
+  const dashboardDataJs = `window.TOKEN_RADAR_DATA = ${JSON.stringify({ as_of: snapshot.as_of, stats, rows, protocols: snapshot.protocols, watchlist: snapshot.watchlist }, null, 2)};\n`;
+  writeFileSync(join(outputDir, 'dashboard', 'zz-data.js'), dashboardDataJs, 'utf8');
 
   cpSync(join(__dirname, 'dashboard'), join(outputDir, 'dashboard'), { recursive: true });
   cpSync(join(__dirname, 'screenshots'), join(outputDir, 'screenshots'), { recursive: true });
